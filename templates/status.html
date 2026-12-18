@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Claim Status — RS Flood Relief App{% endblock %}
+
+{% block content %}
+<div class="grid-two">
+  <section class="card">
+    <div class="status-header">
+      <h1>Claim #{{ claim['id'] }} Status</h1>
+      <span class="badge status-{{ claim['status'] | lower }}">{{ claim['status'] }}</span>
+    </div>
+
+    <dl class="detail-list">
+      <dt>Full Name</dt>
+      <dd>{{ claim['full_name'] }}</dd>
+
+      <dt>CNIC</dt>
+      <dd>{{ mask_cnic(claim['cnic']) }}</dd>
+
+      <dt>Village</dt>
+      <dd>{{ claim['village'] }}</dd>
+
+      <dt>Satellite Triage</dt>
+      <dd><strong>{{ claim['triage_result'] }}</strong></dd>
+
+      <dt>Flood Severity Zone</dt>
+      <dd>
+        <span class="badge zone-{{ claim['zone'] }}">
+          {{ claim['zone'] | upper if claim['zone'] != 'none' else 'NO MATCH' }}
+        </span>
+      </dd>
+
+      <dt>Flooded Fraction</dt>
+      <dd>
+        {% if claim['flooded_fraction'] is not none %}
+          {{ "%.2f"|format(claim['flooded_fraction']) }}
+          (nearest cell {{ claim['distance_m'] }} m away)
+        {% else %}
+          No cell within {{ thresholds.max_distance_m }} m
+        {% endif %}
+      </dd>
+
+      <dt>Pinned Coordinates</dt>
+      <dd>{{ "%.5f"|format(claim['lat']) }}, {{ "%.5f"|format(claim['lon']) }}</dd>
+
+      {% if claim['admin_note'] %}
+      <dt>Reviewer Note</dt>
+      <dd>{{ claim['admin_note'] }}</dd>
+      {% endif %}
+    </dl>
+
+    <p class="muted small">
+      All claims are reviewed by an administrator. Flood data is used for prioritisation and never auto-rejects a claim.
+    </p>
+
+    <a href="{{ url_for('index') }}" class="btn btn-secondary">Back to Home</a>
+  </section>
+
+  <section class="card map-card">
+    <div id="status-map" class="map-container"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    initFloodMap("status-map", {
+      centerLat: {{ claim['lat'] }},
+      centerLon: {{ claim['lon'] }},
+      zoom: 13,
+      draggablePin: false,
+    });
+  });
+</script>
+{% endblock %}
