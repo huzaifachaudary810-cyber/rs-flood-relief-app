@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel — RS Flood Relief App{% endblock %}
+
+{% block content %}
+<div class="admin-header">
+  <h1>Aid Approval Queue</h1>
+  <p class="muted">Red-zone claims are prioritised at the top. CNICs are masked to the last 4 digits.</p>
+</div>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-label">Total Claims</span>
+    <span class="stat-value">{{ counts['total'] or 0 }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Likely Affected</span>
+    <span class="stat-value">{{ counts['likely_affected'] or 0 }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Manual Review</span>
+    <span class="stat-value">{{ counts['manual_review'] or 0 }}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Approved</span>
+    <span class="stat-value">{{ counts['approved'] or 0 }}</span>
+  </div>
+</section>
+
+<section class="card filter-bar">
+  <form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-form">
+    <label>
+      Status
+      <select name="status">
+        <option value="all" {{ 'selected' if status_filter == 'all' }}>All Statuses</option>
+        <option value="Pending" {{ 'selected' if status_filter == 'Pending' }}>Pending</option>
+        <option value="Approved" {{ 'selected' if status_filter == 'Approved' }}>Approved</option>
+        <option value="Rejected" {{ 'selected' if status_filter == 'Rejected' }}>Rejected</option>
+      </select>
+    </label>
+
+    <label>
+      Flood Zone
+      <select name="zone">
+        <option value="all" {{ 'selected' if zone_filter == 'all' }}>All Zones</option>
+        <option value="red" {{ 'selected' if zone_filter == 'red' }}>Red (&ge; {{ thresholds.red }})</option>
+        <option value="orange" {{ 'selected' if zone_filter == 'orange' }}>Orange ({{ thresholds.likely }} – &lt;{{ thresholds.red }})</option>
+        <option value="yellow" {{ 'selected' if zone_filter == 'yellow' }}>Yellow (&lt; {{ thresholds.likely }})</option>
+        <option value="none" {{ 'selected' if zone_filter == 'none' }}>No Match</option>
+      </select>
+    </label>
+
+    <button type="submit" class="btn btn-primary btn-sm">Apply Filters</button>
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary btn-sm">Reset</a>
+  </form>
+</section>
+
+<section class="claims-list">
+  {% if claims %}
+    {% for c in claims %}
+      <article class="card claim-item">
+        <div class="claim-top">
+          <div>
+            <h3>{{ c['full_name'] }} <span class="muted small">({{ mask_cnic(c['cnic']) }})</span></h3>
+            <p class="muted small">
+              Village: <strong>{{ c['village'] }}</strong> &middot;
+              Pin: {{ "%.5f"|format(c['lat']) }}, {{ "%.5f"|format(c['lon']) }}
+              <button
+                type="button"
+                class="link-btn view-pin-btn"
+                data-lat="{{ c['lat'] }}"
+                data-lon="{{ c['lon'] }}"
+                data-name="{{ c['full_name'] }}"
+              >
+                View on map
+              </button>
+            </p>
+          </div>
+
+          <div class="claim-badges">
+            <span class="badge zone-{{ c['zone'] }}">
+              {% if c['flooded_fraction'] is not none %}
+                {{ c['zone'] | upper }} ({{ "%.2f"|format(c['flooded_fraction']) }})
+              {% else %}
+                NO MATCH
+              {% endif %}
+            </span>
+            <span class="badge status-{{ c['status'] | lower }}">{{ c['status'] }}</span>
+          </div>
+        </div>
+
+        <p class="small">
+          Triage: <strong>{{ c['triage_result'] }}</strong>
+          {% if c['distance_m'] is not none %}
+            &middot; Nearest cell: {{ c['distance_m'] }} m
+          {% endif %}
+        </p>
+
+        <form method="POST" action="{{ url_for('admin_decision', claim_id=c['id']) }}" class="decision-form">
+          <input type="hidden" name="current_status_filter" value="{{ status_filter }}" />
+          <input type="hidden" name="current_zone_filter" value="{{ zone_filter }}" />
+          <input
+            type="text"
+            name="admin_note"
+            placeholder="Add review note (optional)"
+            value="{{ c['admin_note'] or '' }}"
+          />
+          <div class="decision-buttons">
+            <button type="submit" name="decision" value="Approved" class="btn btn-approve btn-sm">
+              Approve
+            </button>
+            <button type="submit" name="decision" value="Rejected" class="btn btn-reject btn-sm">
+              Reject
+            </button>
+          </div>
+        </form>
+      </article>
+    {% endfor %}
+  {% else %}
+    <div class="card muted">No claims match the current filters.</div>
+  {% endif %}
+</section>
+
+<!-- Map preview modal -->
+<div id="map-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-content card">
+    <div class="modal-header">
+      <h2 id="modal-title">Claim Location</h2>
+      <button type="button" id="close-modal" class="btn btn-secondary btn-sm">Close</button>
+    </div>
+    <div id="admin-modal-map" class="map-container"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const modal = document.getElementById("map-modal");
+    const closeBtn = document.getElementById("close-modal");
+    const modalTitle = document.getElementById("modal-title");
+    let adminMapApi = null;
+
+    document.querySelectorAll(".view-pin-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const lat = parseFloat(btn.dataset.lat);
+        const lon = parseFloat(btn.dataset.lon);
+        const name = btn.dataset.name;
+
+        modalTitle.textContent = name + " — Pinned Location";
+        modal.classList.remove("hidden");
+
+        if (!adminMapApi) {
+          adminMapApi = initFloodMap("admin-modal-map", {
+            centerLat: lat,
+            centerLon: lon,
+            zoom: 13,
+            draggablePin: false,
+          });
+        } else {
+          adminMapApi.setPin(lat, lon, 13);
+          setTimeout(function () {
+            adminMapApi.map.invalidateSize();
+          }, 100);
+        }
+      });
+    });
+
+    closeBtn.addEventListener("click", function () {
+      modal.classList.add("hidden");
+    });
+  });
+</script>
+{% endblock %}
