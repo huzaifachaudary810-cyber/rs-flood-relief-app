@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Admin Login — RS Flood Relief App{% endblock %}
+
+{% block content %}
+<section class="card auth-card">
+  <h1>Admin Login</h1>
+  <p class="muted">Sign in to review and approve flood relief claims.</p>
+  <form method="POST" action="{{ url_for('admin_login') }}" class="form-stack">
+    <label>
+      Admin Password
+      <input type="password" name="password" required autofocus placeholder="Enter admin password" />
+    </label>
+    <button type="submit" class="btn btn-primary">Sign In</button>
+  </form>
+</section>
+{% endblock %}
