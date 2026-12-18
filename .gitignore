@@ -1,0 +1,5 @@
+.python/
+__pycache__/
+*.pyc
+flood_relief.db
+*.zip
